@@ -285,8 +285,10 @@
     {
       "step": 12,
       "title": "Robustness & First-Run Experience",
-      "status": "pending",
+      "status": "complete",
+      "completed_date": "2026-12-07",
       "priority": "launch-blocking",
+      "completion_notes": "Startup API key checks (missing/placeholder/rejected key), Yahoo/FRED retry with backoff (EDGAR relies on edgartools' own retries), tool failures returned to the model instead of crashing the run, empty vector store fallback (also fixed search_knowledge_base never working and ingest storing the latest filing's text for every filing), per-run cost tracking with a soft --max-cost cap (default $1.00, not yet calibrated against a real run), and the cache work deferred from step 10.",
       "files": ["config/settings.py", "src/core/agent.py", "src/data/providers/yahoo.py", "src/data/providers/fred.py", "src/data/providers/edgar.py", "src/data/cache.py", "scripts/run_committee.py"],
       "description": "A public user's first run must not end in a stack trace. Validate API keys at startup with actionable error messages, handle provider rate limits and network failures with retry/backoff, degrade gracefully when the vector store is empty (Research Analyst should say so, not crash), and add per-run cost estimation/ceiling so strangers don't get surprise API bills. Also finish the cache work deferred from step 10: make the cache thread-safe, add prefix invalidation and a --no-cache flag, and purge expired rows on open.",
       "key_concepts": [
