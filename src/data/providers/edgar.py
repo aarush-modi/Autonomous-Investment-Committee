@@ -10,7 +10,8 @@ from src.data.providers.base import FilingsProvider
 edgar.set_identity("AutonomousInvestmentCommittee research@example.com")
 
 class EdgarProvider(FilingsProvider):
-    @cached("filings", ttl=86400, model_name=list[Filing])
+    # v2: entries now include accession_number; the new prefix skips older cached lists without it
+    @cached("filings_v2", ttl=86400, model_name=list[Filing])
     def get_filings(self, ticker: str, filing_type: str, limit: int = 5) -> list[Filing]:
         company = Company(ticker)
         filings = company.get_filings(form=filing_type)
@@ -29,6 +30,7 @@ class EdgarProvider(FilingsProvider):
                 filed_date=date.fromisoformat(str(filing.filing_date)),
                 url=filing.homepage_url,
                 description=f"{filing.company} {filing.form}",
+                accession_number=filing.accession_no,
             ))
         return results
 
@@ -48,9 +50,13 @@ class EdgarProvider(FilingsProvider):
         )
 
     @cached("filing_text", ttl=604800, model_name=str)
-    def get_filing_text(self, ticker: str, filing_type: str) -> str:
+    def get_filing_text(self, ticker: str, filing_type: str, accession_number: str | None = None) -> str:
+        """Text of one filing: the one with this accession number, or the latest if none is given."""
         company = Company(ticker)
-        filing = company.get_filings(form=filing_type).latest(1)
+        filings = company.get_filings(form=filing_type)
+        filing = filings.get(accession_number) if accession_number else filings.latest(1)
+        if filing is None:
+            raise ValueError(f"No {filing_type} filing {accession_number} found for {ticker}")
         doc = filing.document
         return doc.text() if doc else ""
 
