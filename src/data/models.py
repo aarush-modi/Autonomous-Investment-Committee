@@ -1,5 +1,7 @@
+from datetime import date, datetime
+
 from pydantic import BaseModel
-from datetime import datetime,date
+
 
 class Quote(BaseModel):
     ticker: str
@@ -34,3 +36,4 @@ class Filing(BaseModel):
     filed_date: date
     url: str
     description: str = ""
+    accession_number: str = ""  # SEC's unique ID for a filing, e.g. 0001045810-25-000023

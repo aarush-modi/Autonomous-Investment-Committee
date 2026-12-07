@@ -1,11 +1,12 @@
 import re
 
 from dotenv import load_dotenv
+
 load_dotenv()
 
-from src.pipeline.hypothesis import InvestmentHypothesis
-from src.core.orchestrator import CommitteeOrchestrator
-from src.reports.generator import ReportGenerator
+from src.core.orchestrator import CommitteeOrchestrator  # noqa: E402
+from src.pipeline.hypothesis import InvestmentHypothesis  # noqa: E402
+from src.reports.generator import ReportGenerator  # noqa: E402
 
 
 def _parse_decision(text: str) -> dict:
@@ -44,18 +45,24 @@ def _parse_decision(text: str) -> dict:
     }
 
 
-def run_committee(ticker: str, thesis: str, output_path: str):
+async def run_committee(ticker: str, thesis: str, output_path: str) -> bool:
+    """Run the committee and write the report. Returns False if the Chair couldn't finish."""
     hypothesis = InvestmentHypothesis(ticker=ticker, thesis=thesis)
 
     print(f"Running investment committee for {hypothesis.ticker}...")
     print(f"Thesis: {hypothesis.thesis}\n")
 
     orch = CommitteeOrchestrator()
-    result = orch.run_with_chair(hypothesis.thesis)
+    result = await orch.run_with_chair(hypothesis.thesis)
 
     if not result["success"]:
-        print("Committee session failed.")
-        return
+        # Without the Chair's synthesis there is no recommendation, and a report saying
+        # "Recommendation: N/A" looks like a finished run. Stop here instead.
+        print(
+            "\nCommittee session failed: the Committee Chair could not reach a recommendation "
+            "(see the messages above). No report was written."
+        )
+        return False
 
     print("\nGenerating report...")
     gen = ReportGenerator()
@@ -78,3 +85,4 @@ def run_committee(ticker: str, thesis: str, output_path: str):
 
     gen.save(report, output_path)
     print(f"Report saved to {output_path}")
+    return True

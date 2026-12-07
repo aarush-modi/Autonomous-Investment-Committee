@@ -1,9 +1,13 @@
 import argparse
+
+from config.settings import settings
 from src.data.providers.edgar import EdgarProvider
 from src.rag.ingest import IngestionPipeline
+from src.rag.store import VectorStore
 
 provider = EdgarProvider()
-pipeline = IngestionPipeline()
+# Same store search_knowledge_base reads from
+pipeline = IngestionPipeline(store=VectorStore(persist_dir=settings.VECTOR_STORE_DIR))
 
 
 def ingest(ticker: str, filing_type: str, limit: int):
@@ -12,7 +16,8 @@ def ingest(ticker: str, filing_type: str, limit: int):
 
     for filing in filings:
         print(f"  Ingesting {filing.filing_type} filed {filing.filed_date}...")
-        text = provider.get_filing_text(ticker, filing_type)
+        # Fetch this filing's own text; without the accession number every pass got the latest one
+        text = provider.get_filing_text(ticker, filing_type, filing.accession_number)
         chunks = pipeline.ingest(
             text=text,
             ticker=ticker,

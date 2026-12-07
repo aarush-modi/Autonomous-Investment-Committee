@@ -1,4 +1,5 @@
 import chromadb
+
 from src.rag.embeddings import EmbeddingGenerator
 
 
@@ -6,7 +7,15 @@ class VectorStore:
     def __init__(self, persist_dir: str = "data/vectorstore", collection_name: str = "filings"):
         self.client = chromadb.PersistentClient(path=persist_dir)
         self.collection = self.client.get_or_create_collection(name=collection_name)
-        self.embedder = EmbeddingGenerator()
+        self._embedder = None
+
+    @property
+    def embedder(self) -> EmbeddingGenerator:
+        # Loading the model is slow and downloads weights on first use, so only do it when
+        # something actually needs embedding. count() and has_ticker() never do.
+        if self._embedder is None:
+            self._embedder = EmbeddingGenerator()
+        return self._embedder
 
     def add(self, doc_id: str, text: str, metadata: dict = None):
         embedding = self.embedder.embed(text)
@@ -46,3 +55,6 @@ class VectorStore:
 
     def count(self) -> int:
         return self.collection.count()
+
+    def has_ticker(self, ticker: str) -> bool:
+        return bool(self.collection.get(where={"ticker": ticker}, limit=1, include=[])["ids"])

@@ -1,5 +1,5 @@
-from src.rag.store import VectorStore
 from src.rag.chunking import chunk_sec_filing
+from src.rag.store import VectorStore
 
 
 class IngestionPipeline:
@@ -7,6 +7,8 @@ class IngestionPipeline:
         self.store = store or VectorStore()
 
     def ingest(self, text: str, ticker: str, filing_type: str, filed_date: str):
+        # Match InvestmentHypothesis, which uppercases tickers, so searches find these chunks
+        ticker = ticker.upper()
         chunks = chunk_sec_filing(text)
 
         doc_ids = []

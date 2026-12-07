@@ -1,10 +1,27 @@
-import yfinance as yf
 from datetime import date, datetime
+
+import yfinance as yf
+from curl_cffi.requests import exceptions as http_errors
+from yfinance.exceptions import YFRateLimitError
+
+from src.data.cache import cached
+from src.data.models import OHLCV, Quote
 from src.data.providers.base import MarketDataProvider
-from src.data.models import Quote, OHLCV
+from src.data.retry import retry_transient
+
+
+def _is_transient(e: Exception) -> bool:
+    return isinstance(e, (
+        YFRateLimitError,
+        http_errors.ConnectionError,
+        http_errors.Timeout,
+        http_errors.ChunkedEncodingError,
+    ))
 
 
 class YahooFinanceProvider(MarketDataProvider):
+    @cached("quote", ttl=300, model_name=Quote)
+    @retry_transient(_is_transient, base_delay=5.0)
     def get_quote(self, ticker: str) -> Quote:
         stock = yf.Ticker(ticker)
         info = stock.info
@@ -22,6 +39,8 @@ class YahooFinanceProvider(MarketDataProvider):
             timestamp=datetime.now(),
         )
 
+    @cached("historical", ttl=3600, model_name=list[OHLCV])
+    @retry_transient(_is_transient, base_delay=5.0)
     def get_historical(self, ticker: str, start: date, end: date) -> list[OHLCV]:
         stock = yf.Ticker(ticker)
         df = stock.history(start=start.isoformat(), end=end.isoformat())

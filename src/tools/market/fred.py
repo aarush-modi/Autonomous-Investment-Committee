@@ -1,6 +1,7 @@
-from src.core.tool import tool
-from src.data.providers.fred import FredProvider
 from datetime import date, timedelta
+
+from src.core.tool import tool
+from src.data.providers.fred import FredKeyMissingError, FredProvider
 
 provider = FredProvider()
 
@@ -21,7 +22,13 @@ def get_economic_indicators(indicator: str) -> str:
     end = date.today()
     start = end - timedelta(days=365)
 
-    data = provider.get_series(series_id, start, end)
+    try:
+        data = provider.get_series(series_id, start, end)
+    except FredKeyMissingError:
+        return (
+            f"Economic indicator '{indicator}' is unavailable: FRED_API_KEY is not set. "
+            "Continue the analysis without FRED data and note that it is missing."
+        )
     values = list(data["data"].items())
 
     if not values:
@@ -36,7 +43,7 @@ def get_economic_indicators(indicator: str) -> str:
         f"  Latest: {latest_val:.2f} ({latest_date})",
         f"  1Y ago: {first_val:.2f} ({first_date})",
         f"  Change: {change:+.2f}",
-        f"\nRecent values:",
+        "\nRecent values:",
     ]
     for d, v in values[-5:]:
         lines.append(f"  {d}: {v:.2f}")
