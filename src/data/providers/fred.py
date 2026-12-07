@@ -3,16 +3,29 @@ from datetime import date
 
 from fredapi import Fred
 
+from config.settings import is_unset_key
 from src.data.cache import cached
 from src.data.providers.base import EconomicDataProvider
 
 
+class FredKeyMissingError(RuntimeError):
+    pass
+
+
 class FredProvider(EconomicDataProvider):
     def __init__(self):
-        api_key = os.getenv("FRED_API_KEY")
-        if not api_key:
-            raise ValueError("FRED_API_KEY environment variable not set")
-        self.client = Fred(api_key=api_key)
+        # The client is built on first use, not here, so importing the FRED tools
+        # (and every agent that uses them) works without a key.
+        self._client = None
+
+    @property
+    def client(self) -> Fred:
+        if self._client is None:
+            api_key = os.getenv("FRED_API_KEY")
+            if is_unset_key(api_key):
+                raise FredKeyMissingError("FRED_API_KEY is not set")
+            self._client = Fred(api_key=api_key)
+        return self._client
 
     @cached("fred_series", ttl=86400, model_name=dict)
     def get_series(self, series_id: str, start: date, end: date) -> dict:

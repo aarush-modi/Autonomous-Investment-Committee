@@ -6,14 +6,6 @@ should require a real ANTHROPIC_API_KEY or make network calls, so we patch
 that client with `FakeAnthropicClient`, which plays back a scripted sequence
 of responses shaped like the real SDK's `messages.create` return value.
 """
-import os
-
-# src/tools/market/fred.py constructs a module-level FredProvider() on import, which
-# raises if FRED_API_KEY is unset. Agents that pull in that module (Alternative Data,
-# Committee Chair) would fail to even import under test otherwise. The tests never make
-# real FRED calls, so a placeholder key is enough to satisfy the constructor.
-os.environ.setdefault("FRED_API_KEY", "test-fred-key")
-
 from types import SimpleNamespace
 
 import httpx
