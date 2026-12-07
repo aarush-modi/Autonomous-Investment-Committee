@@ -104,3 +104,35 @@ async def test_no_report_written_when_chair_fails(monkeypatch, tmp_path, capsys)
     assert await runner.run_committee("NVDA", "test thesis", str(output)) is False
     assert not (tmp_path / "nvda.html").exists()
     assert "No report was written" in capsys.readouterr().out
+
+
+def _api_error(status):
+    from anthropic import APIStatusError, InternalServerError, RateLimitError
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx.Response(status, request=request)
+    cls = {429: RateLimitError, 529: APIStatusError, 500: InternalServerError}.get(status, APIStatusError)
+    return cls(f"error {status}", response=response, body=None)
+
+
+@pytest.mark.parametrize("make_error, expected", [
+    (lambda: _api_error(429), "rate limit still exceeded"),
+    (lambda: _api_error(529), "returned 529"),
+    (lambda: _api_error(404), "returned 404"),
+    (lambda: __import__("anthropic").APIConnectionError(
+        request=httpx.Request("POST", "https://api.anthropic.com/v1/messages")), "could not reach the Anthropic API"),
+])
+def test_cli_reports_chair_api_errors_without_traceback(monkeypatch, capsys, make_error, expected):
+    from src.core.cost import get_tracker
+
+    cli = _load_cli(monkeypatch, "sk-ant-abc123")
+
+    async def fail(*args):
+        # Some work was billed before the failure, so the cost summary should still print
+        get_tracker().record("Committee Chair", "claude-sonnet-5", type("U", (), {"input_tokens": 1000, "output_tokens": 10})())
+        raise make_error()
+
+    monkeypatch.setattr(cli, "run_committee", fail)
+    assert cli.main(ARGS) == 1
+    out = capsys.readouterr()
+    assert expected in out.err
+    assert "Estimated API cost" in out.out

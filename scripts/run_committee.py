@@ -2,7 +2,7 @@ import argparse
 import asyncio
 import sys
 
-from anthropic import AuthenticationError
+from anthropic import APIConnectionError, APIStatusError, AuthenticationError, RateLimitError
 
 from config.settings import settings
 from src.core.cost import start_run
@@ -49,6 +49,28 @@ def main(argv: list[str] | None = None) -> int:
             "and still active at https://console.anthropic.com/settings/keys",
             file=sys.stderr,
         )
+        return 1
+    # Errors from the Chair's own API calls land here (sub-agent errors are handed back to
+    # the Chair as tool results). Each is already retried, by the SDK and by BaseAgent.
+    except RateLimitError:
+        print(
+            "Error: Anthropic API rate limit still exceeded after retries. Wait a minute and try again; "
+            "limits for your account are at https://console.anthropic.com/settings/limits",
+            file=sys.stderr,
+        )
+        return 1
+    except APIConnectionError:
+        print(
+            "Error: could not reach the Anthropic API. Check your internet connection (and any proxy "
+            "or firewall) and try again.",
+            file=sys.stderr,
+        )
+        return 1
+    except APIStatusError as e:
+        # Overloaded/5xx, or a request problem such as an unknown model name
+        print(f"Error: Anthropic API returned {e.status_code}: {e.message}", file=sys.stderr)
+        if e.status_code >= 500:
+            print("This is usually temporary on Anthropic's side; try again in a few minutes.", file=sys.stderr)
         return 1
     finally:
         # Printed even when the run fails partway, since those calls were still billed
