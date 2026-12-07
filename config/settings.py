@@ -22,6 +22,8 @@ class Settings:
     CACHE_TTL: int = int(os.getenv("CACHE_TTL", "3600"))
     CACHE_DB_PATH: str = os.getenv("CACHE_DB_PATH", "data/cache.db")
     VECTOR_STORE_DIR: str = os.getenv("VECTOR_STORE_DIR", "data/vectorstore")
+    # Soft cap on estimated Anthropic spend per committee run, in USD. 0 disables it.
+    MAX_RUN_COST_USD: float = float(os.getenv("MAX_RUN_COST_USD", "1.00"))
 
     def check_keys(self) -> tuple[list[str], list[str]]:
         """Return (errors, warnings) for missing or placeholder API keys.

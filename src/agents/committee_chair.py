@@ -33,6 +33,9 @@ async def delegate_to_agent(agent_name: str, query: str) -> str:
 
 
 class CommitteeChairAgent(BaseAgent):
+    #At the cost cap, still write a recommendation from the analyses gathered so far
+    wrap_up_on_budget = True
+
     def __init__(self):
         super().__init__(
             name="Committee Chair",

@@ -5,6 +5,7 @@ import sys
 from anthropic import AuthenticationError
 
 from config.settings import settings
+from src.core.cost import start_run
 from src.pipeline.runner import run_committee
 
 
@@ -13,6 +14,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ticker", required=True, help="Stock ticker (e.g. AAPL, NVDA)")
     parser.add_argument("--hypothesis", required=True, help="Investment hypothesis to evaluate")
     parser.add_argument("--output", default=None, help="Output path for the report (default: data/reports/<ticker>_analysis.md)")
+    parser.add_argument(
+        "--max-cost", type=float, default=settings.MAX_RUN_COST_USD,
+        help="Soft cap on estimated Anthropic API spend for this run, in USD (default: %(default).2f; 0 = no cap). "
+             "In-flight calls finish and the Chair writes a final answer, so a run can go slightly over.",
+    )
     args = parser.parse_args(argv)
 
     # Check keys before any API call, so a missing key costs nothing and gives a clear message.
@@ -25,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     output = args.output or f"data/reports/{args.ticker.lower()}_analysis.md"
+    tracker = start_run(args.max_cost)
     try:
         asyncio.run(run_committee(args.ticker, args.hypothesis, output))
     except AuthenticationError:
@@ -35,6 +42,10 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    finally:
+        # Printed even when the run fails partway, since those calls were still billed
+        if tracker.by_agent:
+            print("\n" + tracker.summary())
     return 0
 
 

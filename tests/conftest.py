@@ -63,6 +63,13 @@ def isolated_cache(monkeypatch, tmp_path):
     monkeypatch.setattr(cache, "_cache", cache.Cache(str(tmp_path / "cache.db")))
 
 
+@pytest.fixture(autouse=True)
+def fresh_cost_tracker():
+    """Start every test with an uncapped, empty cost tracker so spend doesn't leak between tests."""
+    from src.core.cost import start_run
+    return start_run(None)
+
+
 @pytest.fixture
 def install_fake_anthropic(monkeypatch):
     """Patch BaseAgent's Anthropic client factory. Returns a function that takes a
