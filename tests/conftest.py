@@ -6,14 +6,6 @@ should require a real ANTHROPIC_API_KEY or make network calls, so we patch
 that client with `FakeAnthropicClient`, which plays back a scripted sequence
 of responses shaped like the real SDK's `messages.create` return value.
 """
-import os
-
-# src/tools/market/fred.py constructs a module-level FredProvider() on import, which
-# raises if FRED_API_KEY is unset. Agents that pull in that module (Alternative Data,
-# Committee Chair) would fail to even import under test otherwise. The tests never make
-# real FRED calls, so a placeholder key is enough to satisfy the constructor.
-os.environ.setdefault("FRED_API_KEY", "test-fred-key")
-
 from types import SimpleNamespace
 
 import httpx
@@ -69,6 +61,13 @@ def isolated_cache(monkeypatch, tmp_path):
     real data/cache.db and a previously cached response can't mask a mocked provider."""
     from src.data import cache
     monkeypatch.setattr(cache, "_cache", cache.Cache(str(tmp_path / "cache.db")))
+
+
+@pytest.fixture(autouse=True)
+def fresh_cost_tracker():
+    """Start every test with an uncapped, empty cost tracker so spend doesn't leak between tests."""
+    from src.core.cost import start_run
+    return start_run(None)
 
 
 @pytest.fixture

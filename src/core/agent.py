@@ -1,13 +1,24 @@
 import asyncio
 import inspect
 
-from anthropic import APIStatusError, AsyncAnthropic, RateLimitError
+from anthropic import APIStatusError, AsyncAnthropic, AuthenticationError, RateLimitError
 
+from src.core.cost import get_tracker
 from src.core.message import AgentMessage, AgentResult
+
+WRAP_UP_NOTE = (
+    "The run's cost cap has been reached. Do not call any more tools. Write your final "
+    "answer now from the information above, and say which analyses were cut short."
+)
 
 
 #This is the base class all agents should inherit from because it manages the tool-use loop
 class BaseAgent:
+    #When the run's cost cap is hit, agents with this set make one final tool-free call to
+    #write up what they have (the Chair, so the run still ends in a recommendation).
+    #Others stop immediately and hand back what they have.
+    wrap_up_on_budget = False
+
     def __init__(self,name, system_prompt, model, tools, max_tokens, temperature):
         self.name = name
         self.system_prompt = system_prompt
@@ -22,11 +33,28 @@ class BaseAgent:
         self.system_blocks = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
 
     async def _invoke_tool(self, block):
-        tool = self.tool_registry[block.name]
-        if inspect.iscoroutinefunction(tool):
-            result = await tool(**block.input)
-        else:
-            result = tool(**block.input)
+        try:
+            tool = self.tool_registry[block.name]
+            if inspect.iscoroutinefunction(tool):
+                result = await tool(**block.input)
+            else:
+                result = tool(**block.input)
+        except AuthenticationError:
+            #A rejected API key can't be worked around; let the CLI report it
+            raise
+        except Exception as e:
+            #A failed tool (provider still rate-limited after retries, network down, bad
+            #arguments, unknown tool name) shouldn't end the whole committee run. Hand the
+            #error back to Claude so it can carry on without that data and say what's missing.
+            #Also keeps one failing delegation in asyncio.gather from killing its siblings.
+            error = f"{type(e).__name__}: {e}"[:500]
+            print(f"  [{self.name}] tool {block.name} failed: {error}")
+            return {
+                "type": "tool_result",
+                "tool_use_id": block.id,
+                "content": f"Tool {block.name} failed ({error}). Continue without this data and state in your answer that it is missing.",
+                "is_error": True,
+            }
         return {
             "type": "tool_result",
             "tool_use_id": block.id,
@@ -38,13 +66,32 @@ class BaseAgent:
         #Format the users message foir the API call
         messages = [{"role": "user", "content": message.content}]
 
+        tracker = get_tracker()
+        wrapping_up = False
+
         #Will run until the agent is done
         while True:
+            #Check the run's spend before every call, so the cap holds across all agents
+            extra = {}
+            if tracker.over_budget():
+                if self.wrap_up_on_budget and len(messages) > 1:
+                    #messages[-1] is the user turn carrying the latest tool results
+                    messages[-1]["content"].append({"type": "text", "text": WRAP_UP_NOTE})
+                    extra = {"tool_choice": {"type": "none"}}
+                    wrapping_up = True
+                    print(f"  [{self.name}] cost cap ${tracker.limit_usd:.2f} reached — writing final answer with what it has")
+                else:
+                    print(f"  [{self.name}] cost cap ${tracker.limit_usd:.2f} reached — stopping")
+                    return AgentResult(
+                        agent_name=self.name,
+                        content=f"[{self.name} stopped early: the run's cost cap of ${tracker.limit_usd:.2f} was reached.]",
+                    )
+
             #Sends the message to the agent along with the tools, with retry on rate limit
             max_attempts = 3
             for attempt in range(max_attempts):
                 try:
-                    response = await self.client.messages.create(model=self.model, messages=messages, tools=self.tool_schemas, max_tokens=self.max_tokens, system=self.system_blocks)
+                    response = await self.client.messages.create(model=self.model, messages=messages, tools=self.tool_schemas, max_tokens=self.max_tokens, system=self.system_blocks, **extra)
                     break
                 except RateLimitError as e:
                     if attempt == max_attempts - 1:
@@ -65,8 +112,17 @@ class BaseAgent:
                         return AgentResult(
                             agent_name=self.name,
                             content=f"[{self.name} could not complete: Anthropic API credit balance too low. Other agents' findings should still inform the recommendation.]",
+                            #Marked failed so a Chair that dies here doesn't produce a normal-looking report
+                            success=False,
                         )
                     raise
+            tracker.record(self.name, self.model, getattr(response, "usage", None))
+
+            #The wrap-up call ran with tools disabled; whatever it wrote is the final answer
+            if wrapping_up:
+                text = "".join(b.text for b in response.content if b.type == "text")
+                return AgentResult(agent_name=self.name, content=text or f"[{self.name} hit the cost cap before writing a final answer]")
+
             #If claude is done thinking
             if response.stop_reason == "end_turn":
                 text = "".join(b.text for b in response.content if b.type == "text")

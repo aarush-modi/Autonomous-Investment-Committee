@@ -45,7 +45,8 @@ def _parse_decision(text: str) -> dict:
     }
 
 
-async def run_committee(ticker: str, thesis: str, output_path: str):
+async def run_committee(ticker: str, thesis: str, output_path: str) -> bool:
+    """Run the committee and write the report. Returns False if the Chair couldn't finish."""
     hypothesis = InvestmentHypothesis(ticker=ticker, thesis=thesis)
 
     print(f"Running investment committee for {hypothesis.ticker}...")
@@ -55,8 +56,13 @@ async def run_committee(ticker: str, thesis: str, output_path: str):
     result = await orch.run_with_chair(hypothesis.thesis)
 
     if not result["success"]:
-        print("Committee session failed.")
-        return
+        # Without the Chair's synthesis there is no recommendation, and a report saying
+        # "Recommendation: N/A" looks like a finished run. Stop here instead.
+        print(
+            "\nCommittee session failed: the Committee Chair could not reach a recommendation "
+            "(see the messages above). No report was written."
+        )
+        return False
 
     print("\nGenerating report...")
     gen = ReportGenerator()
@@ -79,3 +85,4 @@ async def run_committee(ticker: str, thesis: str, output_path: str):
 
     gen.save(report, output_path)
     print(f"Report saved to {output_path}")
+    return True
