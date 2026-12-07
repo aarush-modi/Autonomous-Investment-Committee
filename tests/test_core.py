@@ -53,12 +53,17 @@ def echo(value: str) -> str:
     return f"echoed:{value}"
 
 
+@tool("Always fails, like a provider that is still rate-limited after retries")
+def broken(value: str) -> str:
+    raise ConnectionError("provider unreachable")
+
+
 def make_agent():
     return BaseAgent(
         name="Test Agent",
         system_prompt="You are a test agent.",
         model="claude-haiku-4-5-20251001",
-        tools=[echo],
+        tools=[echo, broken],
         max_tokens=256,
         temperature=0,
     )
@@ -140,4 +145,67 @@ class TestBaseAgentRun:
         agent = make_agent()
 
         with pytest.raises(RateLimitError):
+            await agent.run(AgentMessage(content="hi", sender="user"))
+
+
+class TestToolErrors:
+    async def test_failing_tool_is_reported_to_model_not_raised(self, install_fake_anthropic):
+        client = install_fake_anthropic([
+            tool_use_response("broken", {"value": "x"}),
+            end_turn_response("price data unavailable"),
+        ])
+
+        result = await make_agent().run(AgentMessage(content="hi", sender="user"))
+
+        assert result.content == "price data unavailable"
+        tool_result = client.calls[1]["messages"][-1]["content"][0]
+        assert tool_result["is_error"] is True
+        assert "ConnectionError: provider unreachable" in tool_result["content"]
+
+    async def test_unknown_tool_name_is_reported_to_model(self, install_fake_anthropic):
+        client = install_fake_anthropic([
+            tool_use_response("no_such_tool", {}),
+            end_turn_response("ok"),
+        ])
+
+        await make_agent().run(AgentMessage(content="hi", sender="user"))
+
+        tool_result = client.calls[1]["messages"][-1]["content"][0]
+        assert tool_result["is_error"] is True
+        assert "no_such_tool" in tool_result["content"]
+
+    async def test_one_failing_tool_does_not_cancel_parallel_siblings(self, install_fake_anthropic):
+        from types import SimpleNamespace
+
+        from conftest import tool_use_block
+
+        client = install_fake_anthropic([
+            SimpleNamespace(stop_reason="tool_use", content=[
+                tool_use_block("broken", {"value": "x"}, tool_id="toolu_1"),
+                tool_use_block("echo", {"value": "ping"}, tool_id="toolu_2"),
+            ]),
+            end_turn_response("done"),
+        ])
+
+        await make_agent().run(AgentMessage(content="hi", sender="user"))
+
+        failed, succeeded = client.calls[1]["messages"][-1]["content"]
+        assert failed["is_error"] is True
+        assert succeeded["content"] == "echoed:ping"
+        assert "is_error" not in succeeded
+
+    async def test_authentication_error_from_tool_still_propagates(self, install_fake_anthropic):
+        import httpx
+        from anthropic import AuthenticationError
+
+        @tool("Delegates to a sub-agent whose API key is rejected")
+        async def delegate(value: str) -> str:
+            request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+            raise AuthenticationError("invalid x-api-key", response=httpx.Response(401, request=request), body=None)
+
+        install_fake_anthropic([tool_use_response("delegate", {"value": "x"})])
+        agent = make_agent()
+        agent.tool_registry["delegate"] = delegate
+
+        with pytest.raises(AuthenticationError):
             await agent.run(AgentMessage(content="hi", sender="user"))

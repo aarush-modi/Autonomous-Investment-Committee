@@ -1,7 +1,7 @@
 import asyncio
 import inspect
 
-from anthropic import APIStatusError, AsyncAnthropic, RateLimitError
+from anthropic import APIStatusError, AsyncAnthropic, AuthenticationError, RateLimitError
 
 from src.core.message import AgentMessage, AgentResult
 
@@ -22,11 +22,28 @@ class BaseAgent:
         self.system_blocks = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
 
     async def _invoke_tool(self, block):
-        tool = self.tool_registry[block.name]
-        if inspect.iscoroutinefunction(tool):
-            result = await tool(**block.input)
-        else:
-            result = tool(**block.input)
+        try:
+            tool = self.tool_registry[block.name]
+            if inspect.iscoroutinefunction(tool):
+                result = await tool(**block.input)
+            else:
+                result = tool(**block.input)
+        except AuthenticationError:
+            #A rejected API key can't be worked around; let the CLI report it
+            raise
+        except Exception as e:
+            #A failed tool (provider still rate-limited after retries, network down, bad
+            #arguments, unknown tool name) shouldn't end the whole committee run. Hand the
+            #error back to Claude so it can carry on without that data and say what's missing.
+            #Also keeps one failing delegation in asyncio.gather from killing its siblings.
+            error = f"{type(e).__name__}: {e}"[:500]
+            print(f"  [{self.name}] tool {block.name} failed: {error}")
+            return {
+                "type": "tool_result",
+                "tool_use_id": block.id,
+                "content": f"Tool {block.name} failed ({error}). Continue without this data and state in your answer that it is missing.",
+                "is_error": True,
+            }
         return {
             "type": "tool_result",
             "tool_use_id": block.id,
