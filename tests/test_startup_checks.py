@@ -79,3 +79,28 @@ def test_cli_reports_rejected_key(monkeypatch, capsys):
     monkeypatch.setattr(cli, "run_committee", reject)
     assert cli.main(ARGS) == 1
     assert "Anthropic rejected ANTHROPIC_API_KEY" in capsys.readouterr().err
+
+
+def test_cli_exits_nonzero_when_chair_fails(monkeypatch):
+    cli = _load_cli(monkeypatch, "sk-ant-abc123")
+
+    async def chair_failed(*args):
+        return False
+
+    monkeypatch.setattr(cli, "run_committee", chair_failed)
+    assert cli.main(ARGS) == 1
+
+
+async def test_no_report_written_when_chair_fails(monkeypatch, tmp_path, capsys):
+    from src.pipeline import runner
+
+    class FailedOrchestrator:
+        async def run_with_chair(self, thesis):
+            return {"recommendation": "[Committee Chair could not complete]", "agent_outputs": {}, "success": False}
+
+    monkeypatch.setattr(runner, "CommitteeOrchestrator", FailedOrchestrator)
+    output = tmp_path / "nvda.md"
+
+    assert await runner.run_committee("NVDA", "test thesis", str(output)) is False
+    assert not (tmp_path / "nvda.html").exists()
+    assert "No report was written" in capsys.readouterr().out

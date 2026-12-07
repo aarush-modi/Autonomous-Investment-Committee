@@ -117,7 +117,7 @@ class TestBaseAgentRun:
 
         result = await agent.run(AgentMessage(content="hi", sender="user"))
 
-        assert result.success is True
+        assert result.success is False
         assert "credit balance too low" in result.content
         assert result.agent_name == "Test Agent"
 

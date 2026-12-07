@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         get_cache().skip_reads = True
     tracker = start_run(args.max_cost)
     try:
-        asyncio.run(run_committee(args.ticker, args.hypothesis, output))
+        completed = asyncio.run(run_committee(args.ticker, args.hypothesis, output))
     except AuthenticationError:
         # The key is set but Anthropic rejected it (typo, revoked, or wrong account).
         print(
@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
         # Printed even when the run fails partway, since those calls were still billed
         if tracker.by_agent:
             print("\n" + tracker.summary())
-    return 0
+    return 0 if completed else 1
 
 
 if __name__ == "__main__":

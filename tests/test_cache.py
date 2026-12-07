@@ -90,7 +90,7 @@ def test_cli_no_cache_flag_turns_off_cache_reads(monkeypatch):
     monkeypatch.setattr(cli.settings, "check_keys", lambda: ([], []))
 
     async def fake_run(*args):
-        return None
+        return True
 
     monkeypatch.setattr(cli, "run_committee", fake_run)
 

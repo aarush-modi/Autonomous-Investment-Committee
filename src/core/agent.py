@@ -112,6 +112,8 @@ class BaseAgent:
                         return AgentResult(
                             agent_name=self.name,
                             content=f"[{self.name} could not complete: Anthropic API credit balance too low. Other agents' findings should still inform the recommendation.]",
+                            #Marked failed so a Chair that dies here doesn't produce a normal-looking report
+                            success=False,
                         )
                     raise
             tracker.record(self.name, self.model, getattr(response, "usage", None))
